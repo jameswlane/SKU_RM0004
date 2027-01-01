@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for a new Pi Rack display daemon
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target

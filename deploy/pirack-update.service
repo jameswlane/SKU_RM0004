@@ -1,0 +1,10 @@
+[Unit]
+Description=Update the Pi Rack display daemon
+Documentation=https://github.com/jameswlane/SKU_RM0004
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pirack-update
+StateDirectory=pirack

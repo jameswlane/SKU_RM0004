@@ -1,5 +1,3 @@
-build/
-obj/
-display
+/target/
 .vscode/
 .idea/

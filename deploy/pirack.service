@@ -1,0 +1,30 @@
+[Unit]
+Description=Pi Rack status display
+Documentation=https://github.com/jameswlane/SKU_RM0004
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/local/bin/pirack
+Restart=always
+RestartSec=5
+TimeoutStartSec=30
+WatchdogSec=60
+
+# It needs root to open the devices and to restart or shut down the Pi; this takes everything else away.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=char-i2c rw
+DeviceAllow=char-gpiochip rw
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
