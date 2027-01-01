@@ -23,7 +23,7 @@ pub struct Config {
     pub page_seconds: u64,
     /// How often metrics are read.
     pub refresh_seconds: u64,
-    /// Mount points shown on the storage page; the first is also on the overview.
+    /// Mount points to watch. The storage page shows three, the overview the first.
     pub disks: Vec<PathBuf>,
     pub fahrenheit: bool,
     pub alerts: Alerts,

@@ -9,9 +9,14 @@ use std::{
 
 use tempfile::TempDir;
 
-/// A daemon that "runs" unless its binary contains the word `broken`.
+/// A daemon that "runs" unless its binary contains the word `broken`, and that systemd
+/// keeps starting again if it contains `crashing`.
 const SYSTEMCTL: &str = r#"#!/bin/sh
 echo "$*" >> "$LOG"
+if [ "$1" = show ]; then
+    if grep -q crashing "$PIRACK_BIN"; then wc -l < "$LOG"; else echo same; fi
+    exit
+fi
 [ -e "$PIRACK_BIN" ] && ! grep -q broken "$PIRACK_BIN"
 "#;
 
@@ -110,6 +115,17 @@ fn rolls_back_a_broken_release_and_does_not_retry_it() {
     pi.release("fixed");
     assert!(pi.update().status.success());
     assert_eq!(pi.installed(), "fixed");
+}
+
+#[test]
+fn rolls_back_a_release_that_systemd_keeps_restarting() {
+    let pi = Pi::new();
+    pi.release("good");
+    assert!(pi.update().status.success());
+
+    pi.release("crashing");
+    assert!(!pi.update().status.success());
+    assert_eq!(pi.installed(), "good");
 }
 
 #[test]

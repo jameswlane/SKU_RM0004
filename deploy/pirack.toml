@@ -10,7 +10,9 @@ pages = ["overview", "system", "network", "storage"]
 page_seconds = 8
 refresh_seconds = 2   # 1 to 3
 
-disks = ["/"]         # mount points; the first is also on the overview
+# Mount points. The first is also on the overview. The storage page has room for
+# three; any others still raise alerts.
+disks = ["/"]
 fahrenheit = false
 
 # A value at or above its limit turns red and raises the alert page.

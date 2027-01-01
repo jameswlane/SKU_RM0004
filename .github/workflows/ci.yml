@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces a running older one, so an old build never ends up as the latest.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   TARGET: aarch64-unknown-linux-musl
@@ -31,9 +36,10 @@ jobs:
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: write
-    concurrency: release
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - run: rustup target add "$TARGET"
       - run: cargo build --locked --release --target "$TARGET"
       - name: Publish

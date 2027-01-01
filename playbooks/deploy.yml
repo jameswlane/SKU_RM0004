@@ -12,12 +12,16 @@
     ansible_python_interpreter: /usr/bin/python3
     boot_config: /boot/firmware/config.txt
   tasks:
-    - name: Load the I2C device driver now and at boot
+    - name: Load the I2C device driver at boot
       ansible.builtin.copy:
         dest: /etc/modules-load.d/pirack.conf
         content: "i2c-dev\n"
         mode: "0644"
-      notify: Load i2c-dev
+
+    # Not a handler: the updater already starts the display, before handlers run.
+    - name: Load the I2C device driver now
+      ansible.builtin.command: modprobe i2c-dev
+      changed_when: false
 
     # Not lineinfile's own backup: its file name has colons, which the FAT boot partition rejects.
     - name: Keep a copy of the original boot configuration
@@ -34,6 +38,13 @@
         path: "{{ boot_config }}"
         regexp: '^#?\s*dtparam=i2c_arm=on'
         line: dtparam=i2c_arm=on,i2c_arm_baudrate=400000
+
+    # The rack sends false button signals, which would shut the Pi down.
+    - name: Remove the vendor's shutdown button (takes effect at the next reboot)
+      ansible.builtin.lineinfile:
+        path: "{{ boot_config }}"
+        regexp: '^\s*dtoverlay=gpio-shutdown,(.*,)?gpio_pin=4(,|\s|$)'
+        state: absent
 
     - name: Remove the vendor's display service
       ansible.builtin.systemd_service:
@@ -100,10 +111,6 @@
         - pirack-update.timer
 
   handlers:
-    - name: Load i2c-dev
-      ansible.builtin.command: modprobe i2c-dev
-      changed_when: true
-
     - name: Restart pirack
       ansible.builtin.systemd_service:
         name: pirack

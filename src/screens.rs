@@ -198,7 +198,10 @@ fn overview(canvas: &mut Canvas, view: &View) {
         limits.temperature,
         100.0,
     );
-    let disk = disks.first().map(|disk| disk.percent);
+    // Disks that cannot be read are missing from the snapshot.
+    let first = view.config.disks.first();
+    let disk = disks.iter().find(|disk| Some(&disk.mount) == first);
+    let disk = disk.map(|disk| disk.percent);
     canvas.gauge(82, 61, "DSK", disk, percent, limits.disk_percent, 100.0);
 }
 
@@ -475,6 +478,33 @@ mod tests {
         snapshot.memory_percent = None;
         snapshot.disks.clear();
         assert!(alerts(&Config::default(), &snapshot).is_empty());
+    }
+
+    #[test]
+    fn overview_never_shows_another_disk_as_the_first() {
+        let config = Config {
+            disks: vec!["/mnt/backup".into(), "/".into()],
+            ..Default::default()
+        };
+        let drawn = |snapshot: &Snapshot| {
+            draw(
+                Screen::Page(Page::Overview),
+                &View {
+                    config: &config,
+                    snapshot,
+                    alerts: &[],
+                    cpu_history: &VecDeque::new(),
+                },
+            )
+        };
+        let only_root = healthy();
+        let mut no_disks = healthy();
+        no_disks.disks.clear();
+        assert!(drawn(&only_root) == drawn(&no_disks));
+
+        let mut both = healthy();
+        both.disks[0].mount = "/mnt/backup".into();
+        assert!(drawn(&both) != drawn(&no_disks));
     }
 
     #[test]
