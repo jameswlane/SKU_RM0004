@@ -83,3 +83,7 @@ These were measured on RM0004 racks with Pi 4Bs; the vendor does not document th
 
 [data/NVMe_User_Guide.md](data/NVMe_User_Guide.md) is the vendor's guide to booting a
 Pi 5 from NVMe.
+
+## AI usage
+
+See [AI_USAGE.md](AI_USAGE.md).
