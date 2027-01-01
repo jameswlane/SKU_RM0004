@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "data/**", "docs/**", "playbooks/**"]
+
+permissions:
+  contents: read
+
+# A newer push replaces a running older one, so an old build never ends up as the latest.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  TARGET: aarch64-unknown-linux-musl
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: shellcheck deploy/pirack-update
+
+  # The Pis poll the latest release, so publishing one deploys it.
+  release:
+    needs: check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup target add "$TARGET"
+      - run: cargo build --locked --release --target "$TARGET"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "target/$TARGET/release/pirack" pirack-aarch64
+          ./pirack-aarch64 --version
+          sha256sum pirack-aarch64 > pirack-aarch64.sha256
+          gh release create "build-$GITHUB_RUN_NUMBER" \
+            --target "$GITHUB_SHA" --latest --generate-notes \
+            pirack-aarch64 pirack-aarch64.sha256

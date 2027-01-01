@@ -1,70 +1,117 @@
 ---
-- name: Deploy Compiled SKU_RM0004 to Raspberry Pis
+# One-time setup for each Pi; safe to repeat. After this the Pis update themselves.
+#
+#   ansible-playbook -i pi1,pi2, -u root playbooks/deploy.yml
+#
+# Add `-e pirack_binary=/path/to/pirack` to install a local aarch64 build instead of
+# the latest release.
+- name: Set up the Pi Rack display
   hosts: all
-  become: yes
+  become: true
   vars:
     ansible_python_interpreter: /usr/bin/python3
+    boot_config: /boot/firmware/config.txt
   tasks:
-    - name: Copy compiled executable to the Pis
-      copy:
-        src: /tmp/SKU_RM0004/display
-        dest: /usr/local/bin/display
-        mode: '0755'
+    - name: Load the I2C device driver at boot
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/pirack.conf
+        content: "i2c-dev\n"
+        mode: "0644"
 
-    - name: Check if uctronics-display service exists
-      stat:
-        path: /etc/systemd/system/uctronics-display.service
-      register: service_file
+    # Not a handler: the updater already starts the display, before handlers run.
+    - name: Load the I2C device driver now
+      ansible.builtin.command: modprobe i2c-dev
+      changed_when: false
 
-    - name: Set up the uctronics-display service
-      copy:
-        dest: /etc/systemd/system/uctronics-display.service
-        content: |
-          [Unit]
-          Description=Uctronics Display Service
-          After=network.target
+    # Not lineinfile's own backup: its file name has colons, which the FAT boot partition rejects.
+    - name: Keep a copy of the original boot configuration
+      ansible.builtin.copy:
+        src: "{{ boot_config }}"
+        dest: /root/config.txt.before-pirack
+        remote_src: true
+        force: false
+        mode: "0600"
 
-          [Service]
-          ExecStart=/usr/local/bin/display
-          Restart=always
-
-          [Install]
-          WantedBy=multi-user.target
-      when: not service_file.stat.exists
-      notify: Reload and Restart uctronics-display service
-
-    - name: Check I2C configuration in /boot/config.txt
+    # One line for both settings. A full redraw takes about 1.4 s, against 5 s at the default 100 kHz.
+    - name: Enable I2C at 400 kHz (takes effect at the next reboot)
       ansible.builtin.lineinfile:
-        path: /boot/config.txt
-        regexp: '^#?dtparam=i2c_arm='
-        line: 'dtparam=i2c_arm=on'
-        state: present
-      register: i2c_config
+        path: "{{ boot_config }}"
+        regexp: '^#?\s*dtparam=i2c_arm=on'
+        line: dtparam=i2c_arm=on,i2c_arm_baudrate=400000
 
-    - name: Add I2C dev to modules
+    # The rack sends false button signals, which would shut the Pi down.
+    - name: Remove the vendor's shutdown button (takes effect at the next reboot)
       ansible.builtin.lineinfile:
-        path: /etc/modules
-        line: 'i2c-dev'
-        state: present
-      register: i2c_modules
+        path: "{{ boot_config }}"
+        regexp: '^\s*dtoverlay=gpio-shutdown,(.*,)?gpio_pin=4(,|\s|$)'
+        state: absent
 
-    - name: Enable I2C via raspi-config
-      command: raspi-config nonint do_i2c 0
-      when: i2c_config.changed or i2c_modules.changed
-
-    - name: Enable uctronics-display service
-      systemd:
+    - name: Remove the vendor's display service
+      ansible.builtin.systemd_service:
         name: uctronics-display
-        enabled: yes
+        enabled: false
+        state: stopped
+      register: vendor_service
+      failed_when:
+        - vendor_service is failed
+        - "'Could not find' not in vendor_service.msg"
+
+    - name: Install settings, keeping any local changes
+      ansible.builtin.copy:
+        src: ../deploy/pirack.toml
+        dest: /etc/pirack.toml
+        mode: "0644"
+        force: false
+
+    - name: Install the updater
+      ansible.builtin.copy:
+        src: ../deploy/pirack-update
+        dest: /usr/local/sbin/pirack-update
+        mode: "0755"
+
+    - name: Install a local build
+      ansible.builtin.copy:
+        src: "{{ pirack_binary }}"
+        dest: /usr/local/bin/pirack
+        mode: "0755"
+      when: pirack_binary is defined
+      notify: Restart pirack
+
+    - name: Install systemd units
+      ansible.builtin.copy:
+        src: "../deploy/{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        mode: "0644"
+      loop:
+        - pirack.service
+        - pirack-update.service
+        - pirack-update.timer
+      notify: Restart pirack
+
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+    - name: Install the latest release
+      ansible.builtin.systemd_service:
+        name: pirack-update.service
         state: started
+      when: pirack_binary is not defined
+
+    - name: Apply changes before starting
+      ansible.builtin.meta: flush_handlers
+
+    - name: Start the display and automatic updates
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop:
+        - pirack.service
+        - pirack-update.timer
 
   handlers:
-    - name: Reload and Restart uctronics-display service
-      command: systemctl daemon-reload
-      notify:
-        - Restart uctronics-display service
-
-    - name: Restart uctronics-display service
-      systemd:
-        name: uctronics-display
+    - name: Restart pirack
+      ansible.builtin.systemd_service:
+        name: pirack
         state: restarted

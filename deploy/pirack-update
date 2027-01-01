@@ -1,0 +1,75 @@
+#!/bin/sh
+# Installs the latest released pirack binary if it differs from the installed one.
+# If the new binary does not keep running, puts the previous one back and remembers
+# not to try that release again.
+set -eu
+
+url=${PIRACK_URL:-https://github.com/jameswlane/SKU_RM0004/releases/latest/download}
+bin=${PIRACK_BIN:-/usr/local/bin/pirack}
+rejected=${PIRACK_STATE:-/var/lib/pirack}/rejected
+# Long enough to include a full repaint and the watchdog, which take a minute.
+settle=${PIRACK_SETTLE:-90}
+asset=pirack-aarch64
+
+fetch() {
+    curl --fail --silent --show-error --location --retry 3 --max-time 120 --output "$2" "$url/$1"
+}
+
+sha() {
+    sha256sum "$1" | cut -d ' ' -f 1
+}
+
+# Changes whenever systemd starts the service, also after a crash.
+invocation() {
+    systemctl show --property InvocationID --value pirack
+}
+
+# Being active at the end is not enough: systemd restarts a daemon that keeps crashing.
+stays_up() {
+    systemctl restart pirack || return 1
+    started=$(invocation)
+    sleep "$settle"
+    systemctl is-active --quiet pirack && [ "$(invocation)" = "$started" ]
+}
+
+# Next to the target, so that the final rename is atomic.
+new=$bin.new
+trap 'rm -f "$new" "$new.sha256"' EXIT
+
+fetch "$asset.sha256" "$new.sha256"
+wanted=$(cut -d ' ' -f 1 "$new.sha256")
+
+if [ -e "$bin" ] && [ "$(sha "$bin")" = "$wanted" ]; then
+    exit 0
+fi
+if [ -e "$rejected" ] && [ "$(cat "$rejected")" = "$wanted" ]; then
+    echo "skipping release $wanted: it failed here before"
+    exit 0
+fi
+
+fetch "$asset" "$new"
+if [ "$(sha "$new")" != "$wanted" ]; then
+    echo "checksum mismatch, not installing" >&2
+    exit 1
+fi
+chmod 755 "$new"
+
+# Only a display that worked before can show that the new binary broke it.
+was_active=no
+if systemctl is-active --quiet pirack; then was_active=yes; fi
+if [ -e "$bin" ]; then cp -p "$bin" "$bin.previous"; fi
+mv "$new" "$bin"
+echo "installed $("$bin" --version 2>&1 || true)"
+
+if stays_up; then
+    exit 0
+fi
+if [ "$was_active" = no ]; then
+    echo "pirack does not stay up, and was not running before the update either" >&2
+    exit 1
+fi
+echo "the new version does not stay up, rolling back" >&2
+echo "$wanted" > "$rejected"
+mv "$bin.previous" "$bin"
+systemctl restart pirack
+exit 1

@@ -1,0 +1,30 @@
+# Settings for the pirack display daemon. Every line is optional; these are the
+# defaults. Check with `pirack --check`, apply with
+# `systemctl restart pirack`.
+
+i2c_device = "/dev/i2c-1"
+flip = false          # true if the picture is upside down (RM0013 racks)
+
+# Any of: "overview", "system", "network", "storage"
+pages = ["overview", "system", "network", "storage"]
+page_seconds = 8
+refresh_seconds = 2   # 1 to 3
+
+# Mount points. The first is also on the overview. The storage page has room for
+# three; any others still raise alerts.
+disks = ["/"]
+fahrenheit = false
+
+# A value at or above its limit turns red and raises the alert page.
+# Under-voltage and a missing network always do.
+[alerts]
+temperature = 75      # always Celsius; the Pi throttles at 80
+memory_percent = 90
+disk_percent = 90
+
+# Pressing the button blanks the display for ten seconds, then offers to restart and
+# then to shut down. A second press picks the option on screen; waiting cancels.
+[button]
+enabled = true
+gpio_chip = "/dev/gpiochip0"
+gpio_line = 4
